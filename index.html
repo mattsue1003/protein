@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>樂齡大腦體操 - 蛋白質查表產生器</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        /* --- 基礎設定 --- */
+        :root {
+            --primary-color: #16a34a;  
+            --primary-hover: #15803d;
+            --dark-color: #1e293b;
+            --bg-color: #f0fdf4;
+        }
+
+        body { 
+            font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; 
+            background: var(--bg-color); 
+            margin: 0; 
+            padding: 0;
+            color: #334155;
+        }
+        
+        .top-banner { background: var(--primary-color); height: 5px; width: 100%; }
+
+        /* --- 控制面板 --- */
+        .controls {
+            background: white; 
+            padding: 20px; 
+            border-radius: 0 0 16px 16px; 
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            max-width: 900px; 
+            margin: 0 auto 20px auto; 
+        }
+        
+        .controls h2 { margin: 0 0 12px 0; color: var(--dark-color); font-size: 1.4rem; }
+
+        .designer-info {
+            background: #f0fdf4; padding: 10px 14px; border-radius: 8px; font-size: 0.95rem;
+            color: #166534; margin-bottom: 15px; border-left: 4px solid var(--primary-color);
+            line-height: 1.6;
+        }
+        .designer-info a { color: #15803d; text-decoration: none; font-weight: bold; border-bottom: 1px solid #15803d; }
+        .designer-info a:hover { color: #16a34a; border-bottom-color: #16a34a; }
+
+        .control-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+        .control-group { display: flex; flex-direction: column; }
+        label { font-weight: bold; margin-bottom: 4px; color: #475569; font-size: 0.85rem; }
+        input, select { padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; }
+
+        .btn-group { grid-column: 1 / -1; display: flex; gap: 10px; margin-top: 15px; flex-wrap: wrap; }
+        button { flex: 1; min-width: 130px; padding: 12px; border: none; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; color: white; transition: all 0.2s; }
+        button:active { transform: scale(0.96); }
+        .gen-btn { background: var(--primary-color); }
+        .print-btn { background: #475569; }
+        .pdf-btn { background: #ea580c; }
+
+        /* --- 響應式 A4 預覽區 --- */
+        .preview-area { width: 100%; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; padding-bottom: 40px; }
+        
+        .sheet-scaler { transform-origin: top center; margin-bottom: 15px; }
+
+        /* A4 紙張本體 */
+        .sheet {
+            background: white; 
+            width: 210mm; 
+            height: 297mm; 
+            padding: 8mm 15mm; /* 稍微減少上下邊距，避免內容溢出 */
+            box-sizing: border-box; 
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1); 
+            display: flex; 
+            flex-direction: column; 
+            overflow: hidden; 
+            position: relative;
+            -webkit-font-smoothing: antialiased;
+            text-rendering: optimizeLegibility;
+        }
+
+        /* --- 紙張內部佈局 --- */
+        .sheet-header { border-bottom: 2px solid #1e293b; padding-bottom: 4px; margin-bottom: 6px; }
+        .sheet-title { text-align: center; font-size: 22pt; font-weight: 900; margin-bottom: 4px; color: #0f172a; line-height: 1.2; }
+        .sheet-info { display: flex; justify-content: space-between; font-size: 11pt; font-weight: bold; color: #334155; }
+
+        .instruction-text {
+            text-align: center; color: #166534; font-weight: 800; font-size: 11pt;
+            margin-bottom: 4px; background: #dcfce7; padding: 6px; border-radius: 6px; border: 1px solid #bbf7d0;
+        }
+
+        /* 區塊標題 */
+        .section-title {
+            font-size: 12pt; font-weight: bold; color: #166534; 
+            margin: 6px 0 4px 0; border-left: 4px solid #16a34a; padding-left: 8px;
+        }
+
+        /* --- 上半部：參考數據表格 (4x4 網格) --- */
+        .ref-grid {
+            display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 4px;
+        }
+        .ref-item {
+            background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; 
+            padding: 10px 4px; text-align: center; display: flex; flex-direction: column; justify-content: center;
+            gap: 4px;
+        }
+        .ref-name { font-size: 13pt; font-weight: bold; color: #0f172a; line-height: 1.2;}
+        .ref-unit { font-size: 9pt; color: #64748b; margin-bottom: 2px; }
+        .ref-value { font-size: 13pt; font-weight: bold; color: #16a34a; background: #dcfce7; border-radius: 4px; padding: 2px 0;}
+
+        /* --- 下半部：測驗作答區 (2x10 網格) --- */
+        .quiz-grid {
+            display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 24px; flex-grow: 1; align-content: start;
+        }
+        .quiz-item {
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1.5px dashed #94a3b8; padding: 5px 4px; /* 縮減 padding 確保放得下 */
+        }
+        .quiz-question { display: flex; align-items: baseline; }
+        .quiz-no { font-weight: bold; color: #64748b; width: 24px; font-size: 11pt; }
+        .quiz-name { font-weight: bold; color: #1e293b; font-size: 13pt;}
+        .quiz-unit { font-size: 9pt; color: #64748b; margin-left: 4px; }
+        .quiz-ans { font-size: 12pt; font-weight: bold; color: #475569; }
+        .ans-correct { color: #dc2626; } /* 解答頁的顏色 */
+
+        .sheet-footer { 
+            display: flex; justify-content: space-between; font-size: 10pt; font-weight: bold; color: #64748b; 
+            margin-top: auto; padding-top: 6px; border-top: 1px solid #e2e8f0;
+        }
+
+        #hidden-capture-container { position: fixed; top: 0; left: -5000px; width: 210mm; background: white; z-index: -9999; }
+
+        @media print {
+            @page { margin: 0; size: A4 portrait; }
+            body { padding: 0; background: white; }
+            .controls, .top-banner { display: none; }
+            .preview-area { padding: 0; }
+            .sheet-scaler { transform: none !important; margin: 0; height: auto !important; }
+            .sheet { box-shadow: none; margin: 0; page-break-after: always; }
+        }
+
+        @media (max-width: 600px) {
+            body { padding: 0; }
+            .controls { padding: 15px; border-radius: 0; }
+            .btn-group button { min-width: 100%; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="top-banner"></div>
+
+<div class="controls no-print">
+    <h2>🥩 食物蛋白質查表與測驗產生器</h2>
+    <div class="designer-info">
+        目的：訓練視覺搜尋、對應能力與短期工作記憶。<br>
+        版面配置：<b>上半部為參考圖鑑，下半部為純文字題目。</b><br>
+        玩法：請長輩或學員根據上方表格找到指定的食物，並將蛋白質數值填入下方對應的空格中。<br>
+        設計者：<a href="https://www.facebook.com/share/1Hf5LGGVmW/?mibextid=wwXIfr" target="_blank">鍾孟修 職能治療師</a>
+    </div>
+
+    <div class="control-grid">
+        <div class="control-group">
+            <label>📝 訓練卷標題</label>
+            <input type="text" id="titleInput" value="優質蛋白質尋寶挑戰">
+        </div>
+
+        <div class="control-group">
+            <label>📄 產生頁數</label>
+            <input type="number" id="pageCount" value="1" min="1" max="10">
+        </div>
+
+        <div class="control-group">
+            <label>👀 答案顯示</label>
+            <select id="answerMode">
+                <option value="end" selected>於末頁附上解答</option>
+                <option value="none">不需要解答頁</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="btn-group">
+        <button class="gen-btn" onclick="generateSheets()">✨ 重新產生測驗卷</button>
+        <button class="print-btn" onclick="window.print()">🖨️ 直接列印</button>
+        <button class="pdf-btn" id="pdfBtn" onclick="downloadPDF()">📱 下載 PDF</button>
+    </div>
+</div>
+
+<div class="preview-area" id="outputArea"></div>
+
+<div id="hidden-capture-container"></div>
+
+<script>
+    // 建立食物資料庫 
+    const FOOD_DATABASE = [
+        { name: '雞胸肉', protein: 23, unit: '每100克' },
+        { name: '茶葉蛋', protein: 6, unit: '每1顆' },
+        { name: '無糖豆漿', protein: 3, unit: '每100毫升' },
+        { name: '傳統豆腐', protein: 8, unit: '每100克' },
+        { name: '五香豆干', protein: 19, unit: '每100克' },
+        { name: '生豆皮', protein: 25, unit: '每100克' },
+        { name: '虱目魚', protein: 21, unit: '每100克' },
+        { name: '鯛魚片', protein: 18, unit: '每100克' },
+        { name: '秋刀魚', protein: 18, unit: '每100克' },
+        { name: '透抽', protein: 15, unit: '每100克' },
+        { name: '蝦仁', protein: 18, unit: '每100克' },
+        { name: '蚵仔', protein: 5, unit: '每100克' },
+        { name: '毛豆', protein: 13, unit: '每100克' },
+        { name: '豬里肌肉', protein: 21, unit: '每100克' },
+        { name: '滷牛腱', protein: 28, unit: '每100克' },
+        { name: '鴨血', protein: 6, unit: '每100克' },
+        { name: '皮蛋', protein: 6, unit: '每1顆' },
+        { name: '鮮乳', protein: 3, unit: '每100毫升' },
+        { name: '白飯', protein: 3, unit: '每100克' },
+        { name: '地瓜', protein: 1, unit: '每100克' },
+        { name: '炒花生', protein: 25, unit: '每100克' },
+        { name: '百頁豆腐', protein: 13, unit: '每100克' }
+    ];
+
+    function shuffleArray(array) {
+        let copy = [...array];
+        let curId = copy.length;
+        while (0 !== curId) {
+            let randId = Math.floor(Math.random() * curId);
+            curId -= 1;
+            let tmp = copy[curId];
+            copy[curId] = copy[randId];
+            copy[randId] = tmp;
+        }
+        return copy;
+    }
+
+    function generatePageData() {
+        // 隨機抽選 16 個食物放在上半部參考表 (4x4)
+        let refFoods = shuffleArray(FOOD_DATABASE).slice(0, 16);
+        
+        // 從這 16 個裡面隨機抽 20 個出來當作下半部的題目 (可重複)
+        let quizFoods = [];
+        for (let i = 0; i < 20; i++) {
+            let randIdx = Math.floor(Math.random() * refFoods.length);
+            quizFoods.push(refFoods[randIdx]);
+        }
+        
+        return { refFoods, quizFoods };
+    }
+
+    function updateScale() {
+        const previewArea = document.getElementById('outputArea');
+        const scalers = document.querySelectorAll('.sheet-scaler');
+        if (scalers.length === 0) return;
+
+        const containerWidth = previewArea.clientWidth - 30;
+        const sheetWidthPx = 210 * 3.7795; 
+        
+        let scale = containerWidth / sheetWidthPx;
+        if (scale > 1) scale = 1;
+
+        scalers.forEach(el => {
+            el.style.transform = `scale(${scale})`;
+            el.style.height = (297 * 3.7795 * scale) + "px";
+        });
+    }
+
+    window.addEventListener('resize', updateScale);
+
+    function generateSheets() {
+        const title = document.getElementById('titleInput').value;
+        const pages = parseInt(document.getElementById('pageCount').value);
+        const answerMode = document.getElementById('answerMode').value;
+        const container = document.getElementById('outputArea');
+
+        container.innerHTML = '';
+        let sheetsData = [];
+
+        for (let i = 1; i <= pages; i++) {
+            const data = generatePageData();
+            sheetsData.push(data);
+
+            const scaler = document.createElement('div');
+            scaler.className = 'sheet-scaler';
+            
+            const sheetDiv = document.createElement('div');
+            sheetDiv.className = 'sheet';
+            
+            sheetDiv.innerHTML = `
+                <div class="sheet-header">
+                    <div class="sheet-title">${title}</div>
+                    <div class="sheet-info">
+                        <span>姓名：__________</span>
+                        <span>日期：___月___日</span>
+                        <span>得分：____ / 100</span>
+                    </div>
+                </div>
+                
+                <div class="instruction-text">💡 視覺尋寶：請在上方「營養數據表」中找到目標，並將蛋白質克數填入下方對應題目中。</div>
+                
+                <div class="section-title">🔍 營養數據表</div>
+                <div class="ref-grid">
+                    ${data.refFoods.map(f => `
+                        <div class="ref-item">
+                            <div class="ref-name">${f.name}</div>
+                            <div class="ref-unit">${f.unit}</div>
+                            <div class="ref-value">${f.protein} g</div>
+                        </div>
+                    `).join('')}
+                </div>
+                
+                <div class="section-title">✍️ 隨堂測驗</div>
+                <div class="quiz-grid">
+                    ${data.quizFoods.map((f, idx) => `
+                        <div class="quiz-item">
+                            <div class="quiz-question">
+                                <span class="quiz-no">${idx + 1}.</span>
+                                <span class="quiz-name">${f.name}</span>
+                                <span class="quiz-unit">(${f.unit})</span>
+                            </div>
+                            <div class="quiz-ans">答：______ 克</div>
+                        </div>
+                    `).join('')}
+                </div>
+                
+                <div class="sheet-footer">
+                    <span>測驗卷 - 第 ${i} 頁</span>
+                    <span>設計者：鍾孟修 職能治療師</span>
+                </div>
+            `;
+            scaler.appendChild(sheetDiv);
+            container.appendChild(scaler);
+        }
+
+        // 產生解答頁
+        if (answerMode === 'end') {
+            sheetsData.forEach((data, i) => {
+                const pageNum = i + 1;
+                const scaler = document.createElement('div');
+                scaler.className = 'sheet-scaler';
+                
+                const ansSheetDiv = document.createElement('div');
+                ansSheetDiv.className = 'sheet';
+                
+                ansSheetDiv.innerHTML = `
+                    <div class="sheet-header">
+                        <div class="sheet-title">${title} - 解答</div>
+                    </div>
+                    
+                    <div class="section-title">🔍 營養數據表</div>
+                    <div class="ref-grid">
+                        ${data.refFoods.map(f => `
+                            <div class="ref-item">
+                                <div class="ref-name">${f.name}</div>
+                                <div class="ref-unit">${f.unit}</div>
+                                <div class="ref-value">${f.protein} g</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                    
+                    <div class="section-title">✍️ 隨堂測驗 (解答)</div>
+                    <div class="quiz-grid">
+                        ${data.quizFoods.map((f, idx) => `
+                            <div class="quiz-item">
+                                <div class="quiz-question">
+                                    <span class="quiz-no">${idx + 1}.</span>
+                                    <span class="quiz-name">${f.name}</span>
+                                    <span class="quiz-unit">(${f.unit})</span>
+                                </div>
+                                <div class="quiz-ans ans-correct">答： ${f.protein} 克</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                    
+                    <div class="sheet-footer">
+                        <span>解答卷 - 對應第 ${pageNum} 頁題目</span>
+                        <span>設計者：鍾孟修 職能治療師</span>
+                    </div>
+                `;
+                scaler.appendChild(ansSheetDiv);
+                container.appendChild(scaler);
+            });
+        }
+        
+        setTimeout(updateScale, 100);
+    }
+
+    async function downloadPDF() {
+        const { jsPDF } = window.jspdf;
+        const btn = document.getElementById('pdfBtn');
+        const originalText = btn.innerText;
+        const sheets = document.querySelectorAll('.sheet');
+        const hiddenContainer = document.getElementById('hidden-capture-container');
+        
+        if (sheets.length === 0) return alert("請先產生測驗卷");
+
+        btn.disabled = true;
+        btn.innerText = "⏳ 處理中...";
+
+        try {
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            
+            for (let i = 0; i < sheets.length; i++) {
+                btn.innerText = `⏳ 正在生成第 ${i+1}/${sheets.length} 頁...`;
+                
+                const clone = sheets[i].cloneNode(true);
+                clone.style.transform = "none";
+                clone.style.margin = "0";
+                hiddenContainer.appendChild(clone);
+
+                const canvas = await html2canvas(clone, { 
+                    scale: 2.5,
+                    useCORS: true,
+                    logging: false,
+                    backgroundColor: '#ffffff',
+                    width: 210 * 3.7795,
+                    height: 297 * 3.7795,
+                    windowWidth: 210 * 3.7795
+                });
+                
+                hiddenContainer.removeChild(clone);
+
+                const imgData = canvas.toDataURL('image/jpeg', 0.9);
+                if (i > 0) pdf.addPage();
+                pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297);
+            }
+            pdf.save('蛋白質尋寶測驗卷.pdf');
+        } catch (err) {
+            console.error(err);
+            alert("PDF 下載失敗。若使用手機，建議改點擊「列印」後選擇「另存為 PDF」。");
+        } finally {
+            btn.innerText = originalText;
+            btn.disabled = false;
+        }
+    }
+
+    window.onload = generateSheets;
+</script>
+
+</body>
+</html>
